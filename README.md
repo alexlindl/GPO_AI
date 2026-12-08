@@ -1,5 +1,7 @@
 # GPO 746 Rotary AI Voice Satellite (`GPO_AI`)
 
+<img width="300" height="400" alt="GPO" src="https://github.com/user-attachments/assets/216dd074-17ee-4ca5-9ddf-b5ed886d7a1f" />
+
 [![ESPHome](https://img.shields.io/badge/ESPHome-ESP32--S3-blue?logo=esphome)](https://esphome.io/)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Assist%20Satellite-41BDF5?logo=homeassistant)](https://www.home-assistant.io/)
 [![Hardware](https://img.shields.io/badge/Hardware-GPO%20746%20(1970s)-orange)](#hardware--bill-of-materials)
