@@ -34,7 +34,10 @@ A vintage **1970s GPO 746 rotary telephone** converted into a fully local **Home
   * `999` / `112` / `911` — Emergency service parodies (with rotating European accents on `112`)
 * **Two-Way Call-Back & Notifications**
   * Trigger incoming bell rings from Home Assistant automations; lifting the handset answers the call and opens a live voice session.
-
+- **3D-Printed Internal Mounting & Strain Relief (`hardware/openscad/`):**
+  - Parametric OpenSCAD electronics sled (`gpo746_electronics_sled.scad`) with snap-fit pockets for the ESP32-S3-DevKitC-1, TB6612FNG, `12V` boost converter, and external I2S audio modules, plus tie-down bridges for the `VM` decoupling capacitor.
+  - Parametric rear grommet strain-relief plug (`gpo746_usb_cable_keep.scad`) keyed to the GPO 746 line-cord notch with a pocket for the USB Type-C 6-pin breakout PCB.
+    
 ---
 
 ## Hardware & Bill of Materials
@@ -77,6 +80,10 @@ GPO_AI/
 ├── esphome/
 │   ├── telephone.yaml
 │   └── secrets.example.yaml
+├── hardware/
+│   └── openscad/
+│       ├── gpo746_electronics_sled.scad
+│       └── gpo746_usb_cable_keep.scad
 └── homeassistant/
     ├── automations/
     │   ├── gpo_rotary_speed_dial.yaml
