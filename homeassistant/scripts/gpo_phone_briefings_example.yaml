@@ -1,0 +1,58 @@
+# Example Home Assistant briefing scripts for GPO_AI
+# Add under Settings -> Automations & Scenes -> Scripts (or include via !include scripts.yaml).
+# Replace the placeholder entity IDs with your own Home Assistant entities.
+
+gpo_phone_weather_briefing:
+  alias: GPO Phone - Weather Briefing
+  fields:
+    ring_phone:
+      name: Ring Phone
+      default: false
+      selector:
+        boolean:
+  sequence:
+    - variables:
+        condition_state: "{{ states('weather.home') | default('clear') }}"
+        temp_now: "{{ state_attr('weather.home', 'temperature') | default('unknown') }}"
+        temp_unit: "{{ state_attr('weather.home', 'temperature_unit') | default('degrees') }}"
+        weather_summary: >-
+          Current weather is {{ condition_state | replace('_', ' ') }},
+          at {{ temp_now }} {{ temp_unit }}.
+        result:
+          weather_summary: "{{ weather_summary }}"
+    - stop: "Return weather summary"
+      response_variable: result
+
+get_energy_and_predbat_briefing:
+  alias: GPO Phone - Energy & Battery Briefing
+  sequence:
+    - variables:
+        soc: "{{ states('sensor.home_battery_soc') | default('unknown') }}"
+        solar_kw: "{{ states('sensor.solar_power_kw') | default('0') }}"
+        grid_kw: "{{ states('sensor.grid_power_kw') | default('0') }}"
+        spoken_summary: >-
+          Home battery is at {{ soc }} percent.
+          Solar generation is {{ solar_kw }} kilowatts,
+          and grid exchange is {{ grid_kw }} kilowatts.
+        result:
+          spoken_summary: "{{ spoken_summary }}"
+    - stop: "Return energy summary"
+      response_variable: result
+
+get_house_and_car_status:
+  alias: GPO Phone - House, Heating & Status Briefing
+  sequence:
+    - variables:
+        target_temp: "{{ state_attr('climate.living_room', 'temperature') | default('unknown') }}"
+        current_temp: "{{ state_attr('climate.living_room', 'current_temperature') | default('unknown') }}"
+        ev_soc: "{{ states('sensor.ev_battery_level') | default('unknown') }}"
+        ups_load: "{{ states('sensor.ups_load_percent') | default('unknown') }}"
+        spoken_heating_summary: >-
+          Living room is {{ current_temp }} degrees, with target set to {{ target_temp }} degrees.
+        spoken_car_and_ups_summary: >-
+          Vehicle battery is at {{ ev_soc }} percent, and the server UPS load is {{ ups_load }} percent.
+        result:
+          spoken_heating_summary: "{{ spoken_heating_summary }}"
+          spoken_car_and_ups_summary: "{{ spoken_car_and_ups_summary }}"
+    - stop: "Return house, heating, EV, and UPS summaries"
+      response_variable: result
