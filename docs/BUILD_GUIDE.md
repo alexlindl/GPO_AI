@@ -1,5 +1,7 @@
 # Step-by-Step Build & Setup Guide
 
+<img width="400" height="300" alt="GPO_Build" src="https://github.com/user-attachments/assets/e8a83052-3e1a-46a1-8af6-b836b0b13fa2" />
+
 This guide covers the complete internal strip-down, re-wiring, `12V` ringer power stage, firmware flashing, and Home Assistant configuration to convert a vintage **1970s GPO 746 rotary telephone** into a local Assist voice satellite using an **ESP32-S3-DevKitC-1**, external **I2S DAC/amplifier**, external **I2S microphone ADC/preamp**, **`5V -> 12V` step-up boost converter**, and a **TB6612FNG dual H-bridge**.
 
 ---
