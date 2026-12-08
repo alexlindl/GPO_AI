@@ -159,4 +159,3 @@ All three mechanical switches operate as dry contacts pulling ESP32-S3 `INPUT_PU
 - **Ringer Cadence (`12V`):** With the handset on-hook, press **Test Ring Bell (UK Cadence)** on the ESPHome device page -> hear a crisp, loud twin-gong UK *ring-ring ... ring-ring* cadence without drooping the `5V` rail.
 - **Quick AI Connect:** Lift the handset and briefly tap the cradle hook (`80ms-1200ms`) -> hear the `A5` ready chirp and speak directly to your AI assistant; confirm the session closes cleanly after your reply without opening a trailing STT run.
 - **Rotary Speed Dial:** Lift the handset and dial `0` (Speed Dial Menu), `123` (Speaking Clock with `800 Hz` pips), `746` (Secret Intelligence easter egg), or `888` (Comedy Exchange).
-- **Instant Interrupt:** While any announcement or joke is playing, spin the dial or hang up -> playback stops immediately with no overlapping audio.
