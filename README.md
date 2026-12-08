@@ -4,7 +4,7 @@
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Assist%20Satellite-41BDF5?logo=homeassistant)](https://www.home-assistant.io/)
 [![Hardware](https://img.shields.io/badge/Hardware-GPO%20746%20(1970s)-orange)](#hardware--bill-of-materials)
 
-A vintage **1970s GPO 746 rotary telephone** converted into a fully local **Home Assistant Assist voice satellite**. Built around an **ESP32-S3-DevKitC-1**, dedicated external **I2S audio DAC/amplifier**, dedicated external **I2S microphone ADC/preamp**, and a **TB6612FNG dual H-bridge** driving the original twin-gong magneto bell.
+A vintage **1970s GPO 746 rotary telephone** converted into a fully local **Home Assistant Assist voice satellite**. Built around an **ESP32-S3-DevKitC-1**, dedicated external **I2S audio DAC/amplifier**, dedicated external **I2S microphone ADC/preamp**, and a **`12V`-boosted TB6612FNG dual H-bridge** driving the original twin-gong magneto bell.
 
 ---
 
@@ -13,7 +13,7 @@ A vintage **1970s GPO 746 rotary telephone** converted into a fully local **Home
 * **Authentic 1980s UK Exchange Experience**
   * **350 Hz UK Dial Tone:** Continuous `F4` (`349.2 Hz`) dial tone generated on handset lift until dialling begins.
   * **Mechanical Rotary Pulse Dialling:** Reads both the off-normal shunt contact (`GPIO39`) and pulse contact (`GPIO38`) with a uniform `2.2s` multi-digit buffer (`1`–`0`, up to 11 digits).
-  * **Real Twin-Gong Mechanical Bell:** Authentic UK double-ring cadence (`ring-ring ... ring-ring`) driven at `5V` via a `TB6612FNG` H-bridge into parallel-wired ringer coils.
+  * **Real Twin-Gong Mechanical Bell (`12V` Boosted):** Authentic UK double-ring cadence (`ring-ring ... ring-ring`) driven at `12V` via a step-up boost converter and `TB6612FNG` H-bridge into parallel-wired ringer coils.
   * **Instant Interrupts:** Spinning the dial or hanging up mid-sentence immediately cuts TTS audio, stops the media stream, and closes any open voice pipeline session.
 * **Quick AI Connect (Double Hook-Flash)**
   * Briefly tap the cradle hook switch (`80ms–1200ms`) after lifting the handset to bypass dialling and open a direct conversation with your local AI assistant.
@@ -41,10 +41,11 @@ A vintage **1970s GPO 746 rotary telephone** converted into a fully local **Home
 | :--- | :--- |
 | **Telephone Chassis** | Vintage **GPO 746** rotary telephone (retaining cradle hook switch, rotary dial, earpiece capsule, and twin-coil bell) |
 | **Microcontroller** | **ESP32-S3-DevKitC-1** (`16MB` Flash, Octal PSRAM, ESP-IDF framework) |
+| **Power Entry** | **USB Type-C Female 6-Pin `2.54mm` Breakout PCB** mounted cleanly at the rear cord grommet (`5V` `VBUS` & `GND`) |
+| **Ringer Boost & Decoupling** | **Mini DC Step-Up Boost Converter (`5V → 12V`)** + **Bulk Electrolytic Decoupling Capacitor (`16V–25V` rated)** across the `12V` `VM` rail and `GND` |
+| **Ringer Bell Driver** | **TB6612FNG Dual H-Bridge Motor Driver** (`12V` `VM` supply) driving the two GPO 746 bell coils re-wired **in parallel** (`~250 Ω` combined) with the legacy bell capacitor removed |
 | **Speaker / Earpiece Path** | External **I2S DAC + Mono Amplifier** (e.g., MAX98357A) driving the original GPO 746 earpiece capsule over two dedicated cores of the handset cord |
-| **Microphone Path** | External **I2S Audio ADC + Electret Mic Preamp** (e.g., PCM1808 I2S ADC with MCLK + preamp) wired over the other two isolated cores of the handset cord to a replacement electret capsule in the mouthpiece |
-| **Ringer Bell Driver** | **TB6612FNG Dual H-Bridge Motor Driver** (`5V` VM supply) driving the two GPO 746 bell coils re-wired **in parallel** (`~250 Ω` combined) with the legacy bell capacitor removed |
-| **Power Supply** | `5V 2A` USB-C power supply (powers both the ESP32-S3 and the `5V` ringer `VM` rail) |
+| **Microphone Path** | External **I2S Audio ADC + Electret Mic Preamp** (e.g., PCM1808 I2S ADC with `MCLK` + preamp) wired over the other two isolated cores of the handset cord to a replacement electret capsule in the mouthpiece |
 
 ---
 
@@ -59,7 +60,7 @@ Defined in [`esphome/telephone.yaml`](esphome/telephone.yaml):
 | **Rotary Dial** | Pulse Contact | `GPIO38` | `INPUT_PULLUP`, `inverted: false` (counts pulses while `GPIO39` is `ON`) |
 | **I2S Speaker Out** | `DOUT` / `BCLK` / `LRCLK` | `GPIO11` / `GPIO12` / `GPIO13` | External I2S DAC/amp to handset earpiece |
 | **I2S Mic In** | `DIN` / `BCLK` / `LRCLK` / `MCLK` | `GPIO1` / `GPIO10` / `GPIO14` / `GPIO2` | External I2S ADC + mic preamp from handset mouthpiece |
-| **Ringer H-Bridge** | `AIN1` / `AIN2` (`TB6612FNG`) | `GPIO6` / `GPIO7` | `STBY` & `PWMA` tied to `3V3`, `VM` to `5V`, `AO1`/`AO2` to parallel bell coils |
+| **Ringer H-Bridge** | `AIN1` / `AIN2` (`TB6612FNG`) | `GPIO6` / `GPIO7` | `STBY` & `PWMA` tied to `3V3`, `VM` to `12V` boost output, `AO1`/`AO2` to parallel bell coils |
 
 ---
 
@@ -86,7 +87,7 @@ GPO_AI/
 
 ## Quick Start
 
-1. **Hardware Teardown & Wiring:** Strip the legacy PSTN induction coil and bell capacitor, re-strap the bell coils in parallel for `5V` H-bridge drive, and split the 4-core handset cord into isolated earpiece and electret mic preamp pairs. Follow [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) step by step.
+1. **Hardware Teardown & Wiring:** Strip the legacy PSTN induction coil, legacy bell capacitor, and dial spark-quench network; re-strap the bell coils in parallel for `12V` boosted H-bridge drive; and split the 4-core handset cord into isolated earpiece and electret mic preamp pairs. Follow [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) step by step.
 2. **Flash ESPHome:**
    * Copy `esphome/secrets.example.yaml` to `esphome/secrets.yaml` and add your Wi-Fi credentials and API encryption key.
    * Flash `esphome/telephone.yaml` to your **ESP32-S3-DevKitC-1** via USB-C (subsequent updates work via OTA).
