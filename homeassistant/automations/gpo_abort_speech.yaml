@@ -1,0 +1,12 @@
+alias: GPO Phone - Abort Speech on Dial or Hangup
+description: >-
+  Stops TTS/media playback on the GPO Voice Satellite speaker whenever the
+  rotary dial is rotated or the handset is hung up.
+triggers:
+  - trigger: event
+    event_type: esphome.gpo_abort_speech
+actions:
+  - action: media_player.media_stop
+    target:
+      entity_id: media_player.gpo_voice_satellite_gpo_speaker
+mode: restart

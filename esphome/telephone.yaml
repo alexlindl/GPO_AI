@@ -1,0 +1,717 @@
+esphome:
+  name: gpo-voice-satellite
+  friendly_name: "GPO Voice Satellite"
+  on_boot:
+    priority: 600
+    then:
+      - binary_sensor.template.publish:
+          id: incoming_notification
+          state: OFF
+      - media_player.volume_set:
+          id: gpo_media_player
+          volume: !lambda 'return id(preferred_volume);'
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+    advanced:
+      flash_chip: generic
+  flash_size: 16MB
+
+psram:
+  mode: octal
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  fast_connect: true
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  on_client_connected:
+    - delay: 1s
+    - if:
+        condition:
+          and:
+            - binary_sensor.is_on: hook_switch
+            - binary_sensor.is_off: incoming_notification
+        then:
+          - script.execute: dial_tone_script
+  actions:
+    - action: start_listening
+      then:
+        - if:
+            condition:
+              and:
+                - binary_sensor.is_on: hook_switch
+                - binary_sensor.is_off: dial_off_normal
+                - lambda: 'return id(dial_buffer).empty() && !id(speech_aborted);'
+            then:
+              - script.stop: dial_tone_script
+              - script.stop: farewell_disconnect_script
+              - rtttl.play: "ready:d=32,o=5,b=160:a5"
+              - wait_until:
+                  not:
+                    rtttl.is_playing:
+              - globals.set:
+                  id: continue_conversation
+                  value: 'true'
+              - media_player.volume_set:
+                  id: gpo_media_player
+                  volume: !lambda 'return id(preferred_volume);'
+              - logger.log: "Starting continuous AI voice pipeline"
+              - voice_assistant.start_continuous:
+    - action: end_conversation
+      then:
+        - logger.log: "Goodbye detected: Closing conversation after farewell reply"
+        - globals.set:
+            id: continue_conversation
+            value: 'false'
+    - action: play_disconnect_tone
+      then:
+        - if:
+            condition:
+              binary_sensor.is_on: hook_switch
+            then:
+              - rtttl.play: "hangup:d=16,o=4,b=120:a4,p,a4"
+    - action: play_speaking_clock_pips
+      then:
+        - if:
+            condition:
+              and:
+                - binary_sensor.is_on: hook_switch
+                - binary_sensor.is_off: dial_off_normal
+            then:
+              - repeat:
+                  count: 3
+                  then:
+                    - rtttl.play: "pip:d=16,o=5,b=150:g#5"
+                    - delay: 1s
+    - action: start_ringing
+      then:
+        - if:
+            condition:
+              binary_sensor.is_off: hook_switch
+            then:
+              - binary_sensor.template.publish:
+                  id: incoming_notification
+                  state: ON
+              - script.execute: ring_loop_script
+    - action: stop_ringing
+      then:
+        - binary_sensor.template.publish:
+            id: incoming_notification
+            state: OFF
+        - script.stop: ring_loop_script
+        - script.stop: ring_cadence_script
+        - output.turn_off: ringer_in1
+        - output.turn_off: ringer_in2
+
+ota:
+  - platform: esphome
+
+logger:
+  level: WARN
+  logs:
+    voice_assistant: WARN
+    i2s_audio: WARN
+
+globals:
+  - id: dial_pulse_count
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: last_hook_press_ms
+    type: unsigned long
+    restore_value: no
+    initial_value: '0'
+  - id: continue_conversation
+    type: bool
+    restore_value: no
+    initial_value: 'true'
+  - id: speech_aborted
+    type: bool
+    restore_value: no
+    initial_value: 'true'
+  - id: preferred_volume
+    type: float
+    restore_value: yes
+    initial_value: '0.55'
+  - id: dial_buffer
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: pending_dial
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+
+sensor:
+  - platform: template
+    name: "Last Dialed Digit"
+    id: last_dialed_digit
+    accuracy_decimals: 0
+
+i2s_audio:
+  - id: i2s_out
+    i2s_lrclk_pin: GPIO13
+    i2s_bclk_pin: GPIO12
+  - id: i2s_in
+    i2s_lrclk_pin: GPIO14
+    i2s_bclk_pin: GPIO10
+    i2s_mclk_pin: GPIO2
+
+speaker:
+  - platform: i2s_audio
+    id: gpo_speaker
+    i2s_audio_id: i2s_out
+    i2s_dout_pin: GPIO11
+    dac_type: external
+    channel: mono
+    timeout: 500ms
+
+  - platform: mixer
+    id: gpo_mixer
+    output_speaker: gpo_speaker
+    num_channels: 1
+    source_speakers:
+      - id: gpo_media_source
+      - id: gpo_announcement_source
+      - id: gpo_tone_source
+
+media_player:
+  - platform: speaker
+    name: "GPO Speaker"
+    id: gpo_media_player
+    volume_min: 0.0
+    volume_max: 1.0
+    volume_initial: 0.55
+    media_pipeline:
+      speaker: gpo_media_source
+      num_channels: 1
+    announcement_pipeline:
+      speaker: gpo_announcement_source
+      num_channels: 1
+    on_volume:
+      - if:
+          condition:
+            lambda: 'return x > 0.01f;'
+          then:
+            - lambda: 'id(preferred_volume) = x;'
+    on_idle:
+      - if:
+          condition:
+            and:
+              - binary_sensor.is_on: hook_switch
+              - lambda: 'return !id(continue_conversation);'
+          then:
+            - logger.log: "Farewell playback finished: Stopping voice assistant gracefully"
+            - voice_assistant.stop:
+            - script.execute: farewell_disconnect_script
+
+microphone:
+  - platform: i2s_audio
+    id: gpo_mic
+    i2s_audio_id: i2s_in
+    i2s_din_pin: GPIO1
+    adc_type: external
+    pdm: false
+    bits_per_sample: 32bit
+    channel: left
+    correct_dc_offset: true
+
+rtttl:
+  speaker: gpo_tone_source
+  gain: 18%
+
+# Continuously enforces hardware silence on media/TTS channels whenever on-hook, dialing, or aborted
+interval:
+  - interval: 50ms
+    then:
+      - if:
+          condition:
+            or:
+              - binary_sensor.is_off: hook_switch
+              - binary_sensor.is_on: dial_off_normal
+              - lambda: 'return id(speech_aborted);'
+          then:
+            - speaker.stop: gpo_announcement_source
+            - speaker.stop: gpo_media_source
+
+voice_assistant:
+  id: va
+  microphone: gpo_mic
+  media_player: gpo_media_player
+  use_wake_word: false
+  noise_suppression_level: 0
+  auto_gain: 0dBFS
+  on_listening:
+    - logger.log: "Voice Assistant: Listening..."
+  on_stt_end:
+    - logger.log: "Voice Assistant: STT finished, processing query..."
+  on_tts_start:
+    - script.stop: dial_tone_script
+    - script.stop: farewell_disconnect_script
+    - rtttl.stop:
+    - if:
+        condition:
+          or:
+            - binary_sensor.is_off: hook_switch
+            - binary_sensor.is_on: dial_off_normal
+            - lambda: 'return !id(dial_buffer).empty() || id(speech_aborted);'
+        then:
+          - voice_assistant.stop:
+          - media_player.stop: gpo_media_player
+          - speaker.stop: gpo_announcement_source
+          - speaker.stop: gpo_media_source
+  on_tts_end:
+    - logger.log: "Voice Assistant: TTS stream downloaded"
+  on_end:
+    - logger.log: "Voice Assistant: Pipeline turn finished"
+    - if:
+        condition:
+          or:
+            - binary_sensor.is_off: hook_switch
+            - binary_sensor.is_on: dial_off_normal
+            - lambda: 'return !id(continue_conversation) || id(speech_aborted);'
+        then:
+          - globals.set:
+              id: continue_conversation
+              value: 'false'
+          - voice_assistant.stop:
+  on_error:
+    - logger.log:
+        format: "Voice Assistant error: code=%s msg=%s"
+        args: ['code.c_str()', 'message.c_str()']
+    - if:
+        condition:
+          or:
+            - binary_sensor.is_off: hook_switch
+            - binary_sensor.is_on: dial_off_normal
+            - lambda: 'return !id(continue_conversation) || id(speech_aborted);'
+        then:
+          - globals.set:
+              id: continue_conversation
+              value: 'false'
+          - voice_assistant.stop:
+
+binary_sensor:
+  - platform: template
+    name: "Incoming Notification Active"
+    id: incoming_notification
+
+  # Hook Microswitch (GPIO4)
+  - platform: gpio
+    pin:
+      number: GPIO4
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "Handset Off-Hook"
+    id: hook_switch
+    filters:
+      - delayed_on: 5ms
+      - delayed_off: 5ms
+    on_press:
+      - script.stop: hook_abort_delay_script
+      - script.stop: farewell_disconnect_script
+      - script.stop: dial_tone_script
+      - script.stop: dial_timeout_script
+      - script.stop: dispatch_dial_script
+      - script.stop: ring_loop_script
+      - script.stop: ring_cadence_script
+      - output.turn_off: ringer_in1
+      - output.turn_off: ringer_in2
+      - lambda: |-
+          id(dial_buffer) = "";
+          id(pending_dial) = "";
+      - if:
+          # MODE 1: Answering an incoming call/notification while ringing
+          condition:
+            binary_sensor.is_on: incoming_notification
+          then:
+            - logger.log: "Handset lifted while ringing: Answering incoming call cleanly"
+            - globals.set:
+                id: last_hook_press_ms
+                value: '0'
+            - binary_sensor.template.publish:
+                id: incoming_notification
+                state: OFF
+            - globals.set:
+                id: speech_aborted
+                value: 'false'
+            - globals.set:
+                id: continue_conversation
+                value: 'true'
+            - rtttl.stop:
+            - media_player.volume_set:
+                id: gpo_media_player
+                volume: !lambda 'return id(preferred_volume);'
+          # MODE 2: Normal off-hook lift (not ringing)
+          else:
+            - if:
+                condition:
+                  script.is_running: quick_voice_script
+                then:
+                  - logger.log: "Ignoring hook bounce while quick voice connects"
+                else:
+                  - globals.set:
+                      id: speech_aborted
+                      value: 'true'
+                  - globals.set:
+                      id: continue_conversation
+                      value: 'false'
+                  - if:
+                      condition:
+                        lambda: |-
+                          unsigned long now_ms = millis();
+                          unsigned long dt = now_ms - id(last_hook_press_ms);
+                          id(last_hook_press_ms) = now_ms;
+                          return (dt >= 80 && dt <= 1200);
+                      then:
+                        - script.execute: quick_voice_script
+                      else:
+                        - logger.log: "Handset lifted: Starting continuous 1980s UK BT 350 Hz dial tone"
+                        - if:
+                            condition:
+                              api.connected:
+                            then:
+                              - script.execute: dial_tone_script
+                            else:
+                              - logger.log: "Home Assistant API not connected yet"
+                              - rtttl.play: "offline:d=8,o=4,b=120:c4,p,c4"
+    on_release:
+      - logger.log: "Handset on-hook: Muting and terminating session"
+      - script.stop: quick_voice_script
+      - script.stop: farewell_disconnect_script
+      - script.execute: hook_abort_delay_script
+      - globals.set:
+          id: speech_aborted
+          value: 'true'
+      - globals.set:
+          id: continue_conversation
+          value: 'false'
+      - lambda: |-
+          id(dial_buffer) = "";
+          id(pending_dial) = "";
+      - script.stop: dial_tone_script
+      - script.stop: dial_timeout_script
+      - script.stop: dispatch_dial_script
+      - binary_sensor.template.publish:
+          id: incoming_notification
+          state: OFF
+      - voice_assistant.stop:
+      - media_player.stop: gpo_media_player
+      - speaker.stop: gpo_announcement_source
+      - speaker.stop: gpo_media_source
+      - speaker.stop: gpo_speaker
+      - rtttl.stop:
+
+  # Off-Normal / Shunt Contact (GPIO39): Closes while dial rotates
+  - platform: gpio
+    id: dial_off_normal
+    name: "Dial Active"
+    pin:
+      number: GPIO39
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 15ms
+      - delayed_off: 30ms
+    on_press:
+      - globals.set:
+          id: last_hook_press_ms
+          value: '0'
+      - script.stop: quick_voice_script
+      - script.stop: farewell_disconnect_script
+      - script.stop: dial_tone_script
+      - script.stop: dial_timeout_script
+      - script.stop: dispatch_dial_script
+      - lambda: |-
+          id(dial_pulse_count) = 0;
+      - globals.set:
+          id: speech_aborted
+          value: 'true'
+      - globals.set:
+          id: continue_conversation
+          value: 'false'
+      - voice_assistant.stop:
+      - media_player.stop: gpo_media_player
+      - speaker.stop: gpo_announcement_source
+      - speaker.stop: gpo_media_source
+      - speaker.stop: gpo_speaker
+      - rtttl.stop:
+      - if:
+          condition:
+            api.connected:
+          then:
+            - homeassistant.event:
+                event: esphome.gpo_abort_speech
+    on_release:
+      - if:
+          condition:
+            lambda: 'return id(dial_pulse_count) > 0;'
+          then:
+            - lambda: |-
+                int digit = id(dial_pulse_count);
+                if (digit == 10) digit = 0;
+                id(dial_buffer) += to_string(digit);
+                ESP_LOGI("dial", "Dial buffer: %s", id(dial_buffer).c_str());
+                if (id(dial_buffer).length() <= 9) {
+                  id(last_dialed_digit).publish_state(stol(id(dial_buffer)));
+                }
+            - if:
+                condition:
+                  lambda: |-
+                    std::string b = id(dial_buffer);
+                    // Wait 2.2s uniformly after each digit so any number sequence can be dialled
+                    if (b.length() >= 11) return true;
+                    return false;
+                then:
+                  - script.execute: dispatch_dial_script
+                else:
+                  - script.execute: dial_timeout_script
+
+  # Pulse Contact (GPIO38): Opens once per pulse
+  - platform: gpio
+    id: dial_pulse
+    internal: true
+    pin:
+      number: GPIO38
+      mode: INPUT_PULLUP
+      inverted: false
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - if:
+          condition:
+            binary_sensor.is_on: dial_off_normal
+          then:
+            - lambda: |-
+                id(dial_pulse_count) += 1;
+
+# TB6612FNG Ringer Outputs on GPIO6 & GPIO7
+output:
+  - platform: gpio
+    id: ringer_in1
+    pin: GPIO6
+  - platform: gpio
+    id: ringer_in2
+    pin: GPIO7
+
+script:
+  # Pauses briefly after farewell finishes, then returns to dial tone if still off-hook
+  - id: farewell_disconnect_script
+    mode: restart
+    then:
+      - delay: 450ms
+      - if:
+          condition:
+            and:
+              - binary_sensor.is_on: hook_switch
+              - binary_sensor.is_off: dial_off_normal
+              - binary_sensor.is_off: incoming_notification
+              - lambda: 'return id(dial_buffer).empty() && !id(continue_conversation);'
+          then:
+            - script.execute: dial_tone_script
+
+  # Fires HA abort event only if handset stays on-hook for 450ms (avoids killing hook-flash calls)
+  - id: hook_abort_delay_script
+    mode: restart
+    then:
+      - delay: 450ms
+      - if:
+          condition:
+            and:
+              - binary_sensor.is_off: hook_switch
+              - api.connected:
+          then:
+            - homeassistant.event:
+                event: esphome.gpo_abort_speech
+
+  # Connects directly to AI voice assistant after a double hook-flash
+  - id: quick_voice_script
+    mode: single
+    then:
+      - script.stop: dial_tone_script
+      - script.stop: farewell_disconnect_script
+      - voice_assistant.stop:
+      - delay: 250ms
+      - rtttl.stop:
+      - if:
+          condition:
+            api.connected:
+          then:
+            - rtttl.play: "ready:d=32,o=5,b=160:a5"
+            - delay: 180ms
+            - wait_until:
+                not:
+                  voice_assistant.is_running:
+            - globals.set:
+                id: speech_aborted
+                value: 'false'
+            - globals.set:
+                id: continue_conversation
+                value: 'true'
+            - media_player.volume_set:
+                id: gpo_media_player
+                volume: !lambda 'return id(preferred_volume);'
+            - delay: 150ms
+            - voice_assistant.start_continuous:
+          else:
+            - rtttl.play: "offline:d=8,o=4,b=120:c4,p,c4"
+
+  # Continuous 1980s UK BT 350 Hz (F4 = 349.2 Hz) unbroken dial tone until user dials or hangs up
+  - id: dial_tone_script
+    mode: restart
+    then:
+      - while:
+          condition:
+            and:
+              - binary_sensor.is_on: hook_switch
+              - binary_sensor.is_off: dial_off_normal
+              - binary_sensor.is_off: incoming_notification
+              - lambda: 'return id(dial_buffer).empty();'
+          then:
+            - if:
+                condition:
+                  not:
+                    rtttl.is_playing:
+                then:
+                  - rtttl.play: "dialtone:d=1,o=4,b=40:f4"
+            - delay: 10ms
+
+  # Waits 2.2s uniformly after each digit for additional digits before dispatching
+  - id: dial_timeout_script
+    mode: restart
+    then:
+      - delay: 2200ms
+      - if:
+          condition:
+            and:
+              - binary_sensor.is_on: hook_switch
+              - binary_sensor.is_off: dial_off_normal
+              - lambda: 'return !id(dial_buffer).empty();'
+          then:
+            - script.execute: dispatch_dial_script
+
+  # Captures dialed number immediately, plays 2-ring UK cadence, then dispatches to HA
+  - id: dispatch_dial_script
+    mode: restart
+    then:
+      - if:
+          condition:
+            and:
+              - binary_sensor.is_on: hook_switch
+              - lambda: 'return !id(dial_buffer).empty();'
+          then:
+            - lambda: |-
+                id(pending_dial) = id(dial_buffer);
+                id(dial_buffer) = "";
+            - script.stop: dial_tone_script
+            - script.stop: farewell_disconnect_script
+            - media_player.stop: gpo_media_player
+            - speaker.stop: gpo_announcement_source
+            - speaker.stop: gpo_media_source
+            - rtttl.play: "ukring:d=4,o=4,b=150:g4,8p,g4"
+            - wait_until:
+                not:
+                  rtttl.is_playing:
+            - delay: 350ms
+            - if:
+                condition:
+                  and:
+                    - binary_sensor.is_on: hook_switch
+                    - binary_sensor.is_off: dial_off_normal
+                    - lambda: 'return !id(pending_dial).empty();'
+                then:
+                  - script.stop: dial_tone_script
+                  - script.stop: farewell_disconnect_script
+                  - rtttl.stop:
+                  - globals.set:
+                      id: speech_aborted
+                      value: 'false'
+                  - globals.set:
+                      id: continue_conversation
+                      value: 'true'
+                  - media_player.volume_set:
+                      id: gpo_media_player
+                      volume: !lambda 'return id(preferred_volume);'
+                  - homeassistant.event:
+                      event: esphome.gpo_digit_dialed
+                      data:
+                        digit: !lambda 'return id(pending_dial);'
+                  - lambda: 'id(pending_dial) = "";'
+
+  # Repeats UK double-ring cadence every 2 seconds until answered or stopped
+  - id: ring_loop_script
+    mode: single
+    then:
+      - while:
+          condition:
+            and:
+              - binary_sensor.is_off: hook_switch
+              - binary_sensor.is_on: incoming_notification
+          then:
+            - script.execute: ring_cadence_script
+            - wait_until:
+                not:
+                  script.is_running: ring_cadence_script
+            - delay: 2s
+
+  # Single UK Double-Ring Cadence (30 ms half-cycles)
+  - id: ring_cadence_script
+    mode: single
+    then:
+      - repeat:
+          count: 7
+          then:
+            - output.turn_on: ringer_in1
+            - output.turn_off: ringer_in2
+            - delay: 30ms
+            - output.turn_off: ringer_in1
+            - output.turn_on: ringer_in2
+            - delay: 30ms
+      - output.turn_off: ringer_in1
+      - output.turn_off: ringer_in2
+      - delay: 200ms
+      - repeat:
+          count: 7
+          then:
+            - output.turn_on: ringer_in1
+            - output.turn_off: ringer_in2
+            - delay: 30ms
+            - output.turn_off: ringer_in1
+            - output.turn_on: ringer_in2
+            - delay: 30ms
+      - output.turn_off: ringer_in1
+      - output.turn_off: ringer_in2
+
+# Exposed directly on the ESPHome device page in Home Assistant for testing
+text:
+  - platform: template
+    name: "Test Notification Message"
+    id: test_notification_text
+    optimistic: true
+    mode: text
+    initial_value: "This is a test notification from Home Assistant."
+
+button:
+  - platform: template
+    name: "Test Ring Bell (UK Cadence)"
+    on_press:
+      - if:
+          condition:
+            binary_sensor.is_off: hook_switch
+          then:
+            - script.execute: ring_cadence_script
+
+  - platform: template
+    name: "Send Test Notification Call"
+    on_press:
+      - homeassistant.event:
+          event: esphome.gpo_test_notification
+          data:
+            message: !lambda 'return id(test_notification_text).state;'

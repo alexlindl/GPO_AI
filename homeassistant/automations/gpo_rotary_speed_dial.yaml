@@ -1,0 +1,359 @@
+alias: GPO Phone - Rotary Speed Dial Menu
+description: >-
+  Routes 0 to the speed dial menu, 1 and 100 to a local exchange operator
+  transfer into the AI assistant, 123 to a looping 1980s UK Speaking Clock with
+  real 800 Hz pips, classic UK, regional, and international service numbers
+  (192, 141, 147, 1471, 111, 999, 112, 911, 151, 17070, 142, 160, 180, 118,
+  0898, 222, 333, 404, 000, 01, 666, 746, 888, 1977, 2000), and 2-5 briefings.
+triggers:
+  - trigger: event
+    event_type: esphome.gpo_digit_dialed
+conditions:
+  - condition: state
+    entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+    state: 'on'
+actions:
+  - action: media_player.media_stop
+    target:
+      entity_id: media_player.gpo_voice_satellite_gpo_speaker
+  - delay:
+      milliseconds: 150
+  - variables:
+      dialed: >-
+        {{ (trigger.event.data.digit
+            if trigger is defined and trigger.event is defined and trigger.event.data.digit is defined
+            else states('sensor.gpo_voice_satellite_last_dialed_digit') | int(0)) | string | trim }}
+      operator_voice: >-
+        {{ 'en_GB-northern_english_male-medium' if (now().second % 2 == 0) else 'en_GB-southern_english_female-low' }}
+      operator_line: >-
+        {% set lines = [
+          'Local exchange, connecting you now.',
+          'Switchboard, putting you through to your assistant.',
+          'Manual board, ringing through.'
+        ] %}
+        {{ lines[now().minute % (lines | length)] }}
+      eu_112_idx: "{{ now().second % 4 }}"
+      weather_data: {}
+      energy_data: {}
+      house_data: {}
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ (dialed | string | trim) in ['1', '100'] }}"
+        sequence:
+          - action: tts.speak
+            target:
+              entity_id: tts.piper
+            data:
+              cache: true
+              media_player_entity_id: media_player.gpo_voice_satellite_gpo_speaker
+              message: "{{ operator_line }}"
+              options:
+                voice: "{{ operator_voice }}"
+          - delay:
+              milliseconds: 300
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: media_player.gpo_voice_satellite_gpo_speaker
+                to: idle
+              - trigger: state
+                entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                to: 'off'
+              - trigger: state
+                entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                to: 'on'
+            timeout:
+              seconds: 5
+          - if:
+              - condition: state
+                entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                state: 'on'
+              - condition: state
+                entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                state: 'off'
+            then:
+              - action: tts.speak
+                target:
+                  entity_id: tts.piper
+                data:
+                  cache: true
+                  media_player_entity_id: media_player.gpo_voice_satellite_gpo_speaker
+                  message: "Hello, how can I help?"
+                  options:
+                    voice: en_GB-alba-medium
+              - delay:
+                  milliseconds: 300
+              - wait_for_trigger:
+                  - trigger: state
+                    entity_id: media_player.gpo_voice_satellite_gpo_speaker
+                    to: idle
+                  - trigger: state
+                    entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                    to: 'off'
+                  - trigger: state
+                    entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                    to: 'on'
+                timeout:
+                  seconds: 4
+              - if:
+                  - condition: state
+                    entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                    state: 'on'
+                  - condition: state
+                    entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                    state: 'off'
+                then:
+                  - action: esphome.gpo_voice_satellite_start_listening
+
+      - conditions:
+          - condition: template
+            value_template: "{{ (dialed | string | trim) == '123' }}"
+        sequence:
+          - repeat:
+              while:
+                - condition: state
+                  entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                  state: 'on'
+                - condition: state
+                  entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                  state: 'off'
+              sequence:
+                - variables:
+                    stroke_ts: >-
+                      {% set n = now() %}
+                      {% set rem = 10 - (n.second % 10) %}
+                      {% set add_sec = rem + 10 if rem < 7 else rem %}
+                      {{ (n + timedelta(seconds=add_sec)).replace(microsecond=0).isoformat() }}
+                    clock_announcement: >-
+                      {% set st = as_datetime(stroke_ts) %}
+                      {% set hour_str = st.strftime('%-I') %}
+                      {% set min_val = st.minute %}
+                      {% set min_str = "o'clock" if min_val == 0 else ('oh ' ~ min_val if min_val < 10 else min_val | string) %}
+                      {% set sec_val = st.second %}
+                      {% if sec_val == 0 %}
+                        At the third stroke, the time will be {{ hour_str }} {{ min_str }}, precisely.
+                      {% else %}
+                        At the third stroke, the time will be {{ hour_str }} {{ min_str }}, and {{ sec_val }} seconds.
+                      {% endif %}
+                - action: tts.speak
+                  target:
+                    entity_id: tts.piper
+                  data:
+                    cache: false
+                    media_player_entity_id: media_player.gpo_voice_satellite_gpo_speaker
+                    message: "{{ clock_announcement }}"
+                    options:
+                      voice: en_GB-southern_english_female-low
+                - delay:
+                    milliseconds: 300
+                - wait_for_trigger:
+                    - trigger: state
+                      entity_id: media_player.gpo_voice_satellite_gpo_speaker
+                      to: idle
+                    - trigger: state
+                      entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                      to: 'off'
+                    - trigger: state
+                      entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                      to: 'on'
+                  timeout:
+                    seconds: 7
+                - variables:
+                    wait_to_pip1_ms: >-
+                      {% set target_pip1 = as_datetime(stroke_ts) - timedelta(seconds=2) %}
+                      {% set diff_ms = ((target_pip1 - now()).total_seconds() * 1000) | int %}
+                      {{ [diff_ms, 0] | max }}
+                - if:
+                    - condition: state
+                      entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                      state: 'on'
+                    - condition: state
+                      entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                      state: 'off'
+                  then:
+                    - if:
+                        - condition: template
+                          value_template: "{{ wait_to_pip1_ms > 20 }}"
+                      then:
+                        - delay:
+                            milliseconds: "{{ wait_to_pip1_ms }}"
+                    - if:
+                        - condition: state
+                          entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                          state: 'on'
+                        - condition: state
+                          entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                          state: 'off'
+                      then:
+                        - action: esphome.gpo_voice_satellite_play_speaking_clock_pips
+                        - wait_for_trigger:
+                            - trigger: state
+                              entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                              to: 'off'
+                            - trigger: state
+                              entity_id: binary_sensor.gpo_voice_satellite_dial_active
+                              to: 'on'
+                          timeout:
+                            milliseconds: 2250
+
+    default:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ (dialed | string | trim) in ['2', '142'] }}"
+            sequence:
+              - action: script.gpo_phone_weather_briefing
+                data:
+                  ring_phone: false
+                response_variable: weather_data
+          - conditions:
+              - condition: template
+                value_template: "{{ (dialed | string | trim) == '3' }}"
+            sequence:
+              - action: script.get_energy_and_predbat_briefing
+                data: {}
+                response_variable: energy_data
+          - conditions:
+              - condition: template
+                value_template: "{{ (dialed | string | trim) in ['4', '5'] }}"
+            sequence:
+              - action: script.get_house_and_car_status
+                data: {}
+                response_variable: house_data
+      - variables:
+          tts_voice: >-
+            {% set d = dialed | string | trim %}
+            {% if d == '112' %}
+              {% set eu_voices = [
+                'fr_FR-siwis-medium',
+                'de_DE-thorsten-medium',
+                'es_ES-davefx-medium',
+                'it_IT-paola-medium'
+              ] %}
+              {{ eu_voices[eu_112_idx | int(0)] }}
+            {% elif d == '911' %}
+              en_US-lessac-medium
+            {% elif d == '746' %}
+              en_GB-northern_english_male-medium
+            {% elif d in ['000', '01', '151', '160', '17070'] %}
+              en_GB-southern_english_female-low
+            {% else %}
+              en_GB-alba-medium
+            {% endif %}
+          spoken_response: >-
+            {% set d = dialed | string | trim %}
+            {% if d == '0' %}
+              Speed dial menu. Dial 1 or 100 for the exchange operator, 123 for the speaking clock, 192 for directory enquiries, 151 for the engineer line test, 888 for the comedy line, 2 for the weather forecast, 3 for solar and battery power status, 4 for home heating and room temperatures, 5 for vehicle battery, server UPS, and low-battery alerts, or 999 for emergency services.
+            {% elif d in ['000', '01'] %}
+              International and trunk operator. External trunk circuits are currently routed via two tin cans and a very long piece of string, so please keep your message brief.
+            {% elif d == '111' %}
+              Non-emergency household line. If nothing is on fire, nothing is flooded, and the home battery is above ten percent, take a breath and tell your assistant what you need.
+            {% elif d == '141' %}
+              Number withheld. Your local exchange is now operating in stealth mode—nobody knows you are on the telephone, not even the cat.
+            {% elif d == '151' %}
+              Exchange test desk. Line loop resistance is nominal, selector banks are clean, and your GPO 746 handset is loud and clear.
+            {% elif d == '160' %}
+              Test desk audio check. Earpiece feed and Home Assistant voice pipeline are active.
+            {% elif d == '180' %}
+              {% set bt_jokes = [
+                'Welcome to British Telecom Dial-a-Joke. Why did the smartphone need glasses? Because it lost all its contacts.',
+                'Welcome to British Telecom Dial-a-Joke. What do you call a polite telephone? A civil servant.',
+                'Welcome to British Telecom Dial-a-Joke. Why do seagulls fly over the Firth of Forth? Because if they flew over the bay, they would be bagels.',
+                'Welcome to British Telecom Dial-a-Joke. Why did the rotary telephone get promoted at the exchange? Because it always kept everyone in the loop.',
+                'Welcome to British Telecom Dial-a-Joke. What is a smart home assistant favourite music? Heavy metal, mostly copper wire.',
+                'Welcome to British Telecom Dial-a-Joke. I tried to tell a joke over a bad line, but it did not resonate.'
+              ] %}
+              {{ bt_jokes | random }}
+            {% elif d == '17070' %}
+              BT line test facility. You are calling from extension 746, connected to the Home Assistant local exchange.
+            {% elif d in ['118', '118118', '118500'] %}
+              118 directory services were not invented until 2003. Please dial 192 for genuine Directory Enquiries.
+            {% elif d == '0898' %}
+              Calls to this 0898 line cost forty-eight pence per minute at peak rate. Here is your exchange thought for the day: why did the rotary telephone go to school? To improve its dialling tone.
+            {% elif d in ['222', '333'] %}
+              Crossed line in the Strowger switchroom. Please jiggle the cradle slightly and tell your assistant what you need.
+            {% elif d == '404' %}
+              Error four-oh-four: the extension you requested could not be found in the switchroom. It may have been moved, renamed, or eaten by a YAML indentation error.
+            {% elif d == '666' %}
+              Warning: you have reached the haunted sub-basement of the Strowger exchange. Fortunately, your assistant is still on duty.
+            {% elif d == '746' %}
+              Welcome to Secret Intelligence, Station Seven-Four-Six. Security clearance verified. Our satellite surveillance confirms that the target is currently standing in the house, wearing socks, and holding a nineteen-seventies telephone to their ear. This message will not self-destruct, because we cannot afford another rotary phone.
+            {% elif d == '888' %}
+              {% set jokes = [
+                'Comedy exchange. My wife accused me of being immature. I told her to get out of my fort.',
+                'Comedy exchange. I have a stepladder because my real ladder left when I was just a kid.',
+                'Comedy exchange. Two antennas met on a roof, fell in love, and got married. The ceremony was not much, but the reception was brilliant.',
+                'Comedy exchange. I told my computer I needed a break, and now it will not stop sending me Kit Kat adverts.',
+                'Comedy exchange. Why do Scottish golfers always carry an extra pair of trousers? In case they get a hole in one.',
+                'Comedy exchange. Parallel lines have so much in common. It is a shame they will never meet.',
+                'Comedy exchange. I used to play piano by ear, but now I use my hands.',
+                'Comedy exchange. What do you call a bear with no teeth? A gummy bear.',
+                'Comedy exchange. Why do programmers prefer dark mode? Because light attracts bugs.',
+                'Comedy exchange. I bought some shoes from a drug dealer. I do not know what he laced them with, but I have been tripping all day.',
+                'Comedy exchange. How does a penguin build its house? Igloos it together.',
+                'Comedy exchange. Why did the scarecrow win an award? Because he was outstanding in his field.'
+              ] %}
+              {{ jokes | random }}
+            {% elif d == '1977' %}
+              Nineteen seventy-seven, the Silver Jubilee year, and right in the golden era of the GPO 746 rotary telephone.
+            {% elif d == '2000' %}
+              Welcome to the year two thousand. All Strowger relays survived the millennium bug without a single dropped pulse.
+            {% elif d == '192' %}
+              Directory enquiries. We only have one subscriber on this line, and you are already speaking to her.
+            {% elif d in ['147', '1471'] %}
+              You were called earlier by the Home Assistant automated exchange, and the number was withheld. Please leave your message or request after the tone.
+            {% elif d == '999' %}
+              Emergency, which service do you require? Fire, police, or ambulance? Just kidding, this is a vintage GPO telephone wired to Home Assistant, not the public switched telephone network, so please use your mobile phone for a real emergency.
+            {% elif d == '112' %}
+              {% set eu_greetings = ['Bonjour', 'Guten Tag', 'Hola', 'Pronto'] %}
+              {{ eu_greetings[eu_112_idx | int(0)] }}, European emergency dispatch. Which service do you require: fire, police, or ambulance? Just kidding, you have dialled 112 from a vintage British GPO telephone wired to Home Assistant, so please use your mobile phone for a real emergency.
+            {% elif d == '911' %}
+              911, what's your emergency? Police, fire, or paramedics? Just kidding, you've reached the Home Assistant exchange on a vintage British rotary phone, not a real dispatch center, so please grab your cell phone for an actual emergency.
+            {% elif d in ['2', '142'] %}
+              {{ weather_data.weather_summary }}
+            {% elif d == '3' %}
+              {{ energy_data.spoken_summary }}
+            {% elif d == '4' %}
+              {{ house_data.spoken_heating_summary }}
+            {% elif d == '5' %}
+              {{ house_data.spoken_car_and_ups_summary }}
+            {% elif d | length >= 6 %}
+              I am sorry, external trunk lines are not connected to the public network, so I cannot dial {{ d | list | join(' ') }}. However, I am on the line if you need anything around the house.
+            {% else %}
+              The number you have dialled, {{ d | list | join(' ') }}, has not been recognised by the exchange. Please check the code and try again, or dial 1 or 100 for the operator, or 0 for the speed dial menu.
+            {% endif %}
+          full_message: "{{ spoken_response }} How else can I help?"
+          speech_wait_sec: "{{ ((full_message | length) / 9.5 + 3.5) | round(1) }}"
+      - action: tts.speak
+        target:
+          entity_id: tts.piper
+        data:
+          cache: true
+          media_player_entity_id: media_player.gpo_voice_satellite_gpo_speaker
+          message: "{{ full_message }}"
+          options:
+            voice: "{{ tts_voice }}"
+      - delay:
+          milliseconds: 400
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: media_player.gpo_voice_satellite_gpo_speaker
+            to: idle
+          - trigger: state
+            entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+            to: 'off'
+          - trigger: state
+            entity_id: binary_sensor.gpo_voice_satellite_dial_active
+            to: 'on'
+        timeout:
+          seconds: "{{ speech_wait_sec }}"
+      - if:
+          - condition: state
+            entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+            state: 'on'
+          - condition: state
+            entity_id: binary_sensor.gpo_voice_satellite_dial_active
+            state: 'off'
+        then:
+          - action: esphome.gpo_voice_satellite_start_listening
+mode: restart

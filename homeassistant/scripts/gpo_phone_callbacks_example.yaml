@@ -1,0 +1,96 @@
+# Example Home Assistant scripts for incoming ring notifications and callbacks
+# Add these under Settings -> Automations & Scenes -> Scripts
+
+gpo_phone_call_me_back:
+  alias: GPO Phone - Call Me Back
+  description: >-
+    Exposed voice assistant tool/script that schedules a background ring-back
+    to the GPO 746 telephone after a short pause so the user can hang up first.
+  fields:
+    delay_seconds:
+      name: Delay Seconds
+      description: Seconds to wait before ringing the phone
+      default: 4
+      selector:
+        number:
+          min: 1
+          max: 60
+    callback_message:
+      name: Callback Message
+      description: Spoken message when the handset is picked up
+      default: "Hello, returning your call. How can I help?"
+      selector:
+        text:
+  sequence:
+    - action: script.turn_on
+      target:
+        entity_id: script.gpo_phone_execute_callback_background
+      data:
+        variables:
+          delay_seconds: "{{ delay_seconds | default(4) }}"
+          callback_message: "{{ callback_message | default('Hello, returning your call. How can I help?') }}"
+  mode: restart
+
+gpo_phone_execute_callback_background:
+  alias: GPO Phone - Execute Callback Background
+  description: >-
+    Internal background runner that waits, rings the mechanical GPO 746 bell,
+    speaks the callback message on pickup, and hands over to continuous AI listening.
+  fields:
+    delay_seconds:
+      default: 4
+    callback_message:
+      default: "Hello, returning your call. How can I help?"
+  sequence:
+    - delay:
+        seconds: "{{ delay_seconds | int(4) }}"
+    - if:
+        - condition: state
+          entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+          state: 'off'
+      then:
+        - action: esphome.gpo_voice_satellite_start_ringing
+        - wait_for_trigger:
+            - trigger: state
+              entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+              to: 'on'
+          timeout:
+            seconds: 30
+        - action: esphome.gpo_voice_satellite_stop_ringing
+        - if:
+            - condition: state
+              entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+              state: 'on'
+          then:
+            - action: media_player.media_stop
+              target:
+                entity_id: media_player.gpo_voice_satellite_gpo_speaker
+            - delay:
+                milliseconds: 250
+            - action: tts.speak
+              target:
+                entity_id: tts.piper
+              data:
+                cache: true
+                media_player_entity_id: media_player.gpo_voice_satellite_gpo_speaker
+                message: "{{ callback_message }}"
+                options:
+                  voice: en_GB-alba-medium
+            - delay:
+                milliseconds: 300
+            - wait_for_trigger:
+                - trigger: state
+                  entity_id: media_player.gpo_voice_satellite_gpo_speaker
+                  to: idle
+                - trigger: state
+                  entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                  to: 'off'
+              timeout:
+                seconds: 15
+            - if:
+                - condition: state
+                  entity_id: binary_sensor.gpo_voice_satellite_handset_off_hook
+                  state: 'on'
+              then:
+                - action: esphome.gpo_voice_satellite_start_listening
+  mode: restart
