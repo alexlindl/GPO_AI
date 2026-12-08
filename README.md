@@ -19,6 +19,12 @@ A vintage **1970s GPO 746 rotary telephone** converted into a fully local **Home
   * **Instant Interrupts:** Spinning the dial or hanging up mid-sentence immediately cuts TTS audio, stops the media stream, and closes any open voice pipeline session.
 * **Quick AI Connect (Double Hook-Flash)**
   * Briefly tap the cradle hook switch (`80ms–1200ms`) after lifting the handset to bypass dialling and open a direct conversation with your local AI assistant.
+* **Briefing Script Response Keys (`2`–`5`)
+When dialing `2`–`5` (or `142`), `homeassistant/automations/gpo_rotary_speed_dial.yaml` calls three scripts and expects specific response keys:
+  * `2` / `142` (`gpo_phone_weather_briefing`) -> returns `weather_summary`
+  * `3` (`get_energy_and_predbat_briefing`) -> returns `spoken_summary`
+  * `4` (`get_house_and_car_status`) -> returns `spoken_heating_summary`
+  * `5` (`get_house_and_car_status`) -> returns `spoken_car_and_ups_summary`
 * **Rotary Speed Dial & Exchange Services (Home Assistant)**
   * `0` — Spoken Speed Dial Menu
   * `1` / `100` — Exchange Operator handoff directly into your AI assistant
