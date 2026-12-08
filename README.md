@@ -16,7 +16,6 @@ A vintage **1970s GPO 746 rotary telephone** converted into a fully local **Home
   * **350 Hz UK Dial Tone:** Continuous `F4` (`349.2 Hz`) dial tone generated on handset lift until dialling begins.
   * **Mechanical Rotary Pulse Dialling:** Reads both the off-normal shunt contact (`GPIO39`) and pulse contact (`GPIO38`) with a uniform `2.2s` multi-digit buffer (`1`–`0`, up to 11 digits).
   * **Real Twin-Gong Mechanical Bell (`12V` Boosted):** Authentic UK double-ring cadence (`ring-ring ... ring-ring`) driven at `12V` via a step-up boost converter and `TB6612FNG` H-bridge into parallel-wired ringer coils.
-  * **Instant Interrupts:** Spinning the dial or hanging up mid-sentence immediately cuts TTS audio, stops the media stream, and closes any open voice pipeline session.
 * **Quick AI Connect (Double Hook-Flash)**
   * Briefly tap the cradle hook switch (`80ms–1200ms`) after lifting the handset to bypass dialling and open a direct conversation with your local AI assistant.
 * **Briefing Script Response Keys (`2`–`5`)
